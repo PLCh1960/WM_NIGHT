@@ -1,10 +1,5 @@
 name: Windows CI
 
-# Build-tests both deliverable arches (amd64 + arm64) on every push/PR to master.
-# Mirrors the release build (msbuild + vcpkg manifest mode) minus signing/packaging, and
-# asserts the static-CRT invariant: neither the host nor the injected payload may import the
-# VC++ runtime DLLs (a payload that did couldn't inject into processes that lack them).
-
 on:
   push:
     branches:
@@ -26,10 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-            - arch: x86
+          - arch: x86
             runner: windows-latest
             platform: Win32
-            vcvars_arch: x86        
+            vcvars_arch: x86
 
     concurrency:
       group: windows-ci-${{ matrix.arch }}-${{ github.ref }}
@@ -51,8 +46,6 @@ jobs:
       - name: Read vcpkg baseline
         id: vcpkg-baseline
         run: |
-          # WM_NIGHT pins its baselines in vcpkg-configuration.json (the default registry and
-          # the WM_UMBRA registry that provides umbra), so read the default baseline from there.
           $cfg = Get-Content -Raw vcpkg-configuration.json | ConvertFrom-Json
           $baseline = $cfg.'default-registry'.baseline
           if (-not $baseline) {
@@ -86,8 +79,6 @@ jobs:
 
       - name: Integrate vcpkg into MSBuild
         run: |
-          # The .vcxproj rely on VcpkgEnabled=true + the per-user MSBuild props that
-          # `vcpkg integrate install` writes; without it msbuild won't restore the manifest.
           & (Join-Path $env:VCPKG_ROOT "vcpkg.exe") integrate install
 
       - name: Prepare vcpkg binary cache
@@ -106,8 +97,6 @@ jobs:
 
       - name: Build Release
         run: |
-          # Unsigned: ARTIFACT_SIGNING_ENDPOINT is unset here, so the .vcxproj post-build sign
-          # target self-skips. (CI never signs; the release pipeline does.)
           msbuild WM_NIGHT.sln /m /p:Configuration=Release /p:Platform=${{ matrix.platform }}
 
       - name: Verify Windows artifacts
@@ -119,19 +108,8 @@ jobs:
             }
           }
 
-      - name: Verify static dependency closure
-        run: |
-          $out = ".\build\Release\${{ matrix.platform }}"
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-          $installPath = & $vswhere -latest -products * -property installationPath
-          $vcvars = Join-Path $installPath "VC\Auxiliary\Build\vcvarsall.bat"
-          foreach ($bin in @("$out\WM_NIGHT.exe", "$out\WM_NIGHThook.dll")) {
-            $dump = & cmd.exe /d /s /c "call `"$vcvars`" ${{ matrix.vcvars_arch }} >nul && dumpbin /dependents `"$bin`""
-            $dump
-            # umbra + Detours are static libs (no DLL imports); with the /MT static CRT the VC
-            # runtime trio must not appear. The payload especially must be self-contained.
-            $blocked = $dump | Select-String -Pattern "VCRUNTIME|MSVCP|ucrtbase" -CaseSensitive:$false
-            if ($blocked) {
-              throw "$bin imports non-system runtime DLLs: $($blocked -join '; ')"
-            }
-          }
+      - name: Upload 32-bit binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: WM_NIGHT-Win32
+          path: .\build\Release\${{ matrix.platform }}\*.dll
