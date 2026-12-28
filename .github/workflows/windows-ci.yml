@@ -26,14 +26,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
+            - arch: x86
             runner: windows-latest
-            platform: x64
-            vcvars_arch: amd64
-          - arch: arm64
-            runner: windows-11-arm
-            platform: ARM64
-            vcvars_arch: arm64
+            platform: Win32
+            vcvars_arch: x86        
 
     concurrency:
       group: windows-ci-${{ matrix.arch }}-${{ github.ref }}
